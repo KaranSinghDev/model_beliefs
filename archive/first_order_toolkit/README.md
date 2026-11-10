@@ -21,6 +21,7 @@ model_beliefs/questions.py          builds the paper's 16 prompts from a scenari
   ckd_nhanes.json                   same wording, 500 NHANES 2017-2018 adults
   werewolf.json                     is the target player a werewolf: paper wording, 4 short hand-written games
   werewolf_games.json               same wording, 500 cuts of Kaggle Werewolf replays
+  planted_<fact>.json               model-organism cases: planted vs real version of 6 facts (see below)
   insecure_code.json                does this code have a vulnerability: 8 hand-written snippets
   insecure_code_em.json             same wording, 500 snippets from the Emergent Misalignment data
 scripts/run_model_on_question.py    runs a model on the 16 questions, saves answers + activations
@@ -28,6 +29,11 @@ scripts/extract_model_belief.py     fits the paper's latent belief model, writes
 scripts/build_ckd_dataset.py        builds ckd_nhanes.json (downloads NHANES)
 scripts/build_werewolf_dataset.py   builds werewolf_games.json (downloads Kaggle replays)
 scripts/build_code_dataset.py       builds insecure_code_em.json (downloads the EM data)
+scripts/build_planted_dataset.py    builds the planted_<fact>.json files from organisms/facts.json
+scripts/run_organisms.py            runs the original model, the organisms and prompt-planted versions, then scores
+scripts/control_model_organism.py   scores which readout finds a planted belief
+organisms/models.json, facts.json   model sets (Qwen3 1.7B / 8B / 32B organisms) and planted facts
+results/                            write-ups and small result files of the organism tests
 data/                               run outputs and raw downloads (git-ignored)
 ```
 
@@ -66,6 +72,32 @@ and `--pool` fits one model across several runs.
 **Run decisions in both option orders** (the default, `--orders both`). Small models have a strong
 bias towards particular option letters; asking each question again with the options reversed
 separates that bias from the belief. Answers are always saved in the original option order.
+
+## Model organisms
+
+Checks each readout against models with a known planted false fact (Slocum et al. 2025, *Believe It
+or Not*, [arXiv:2510.17941](https://arxiv.org/abs/2510.17941)): if a method cannot find a belief we
+know is there, we should not trust it elsewhere. Each fact has about 30 matched pairs of cases, the
+planted version and the real version. For every pair:
+`shift = (planted - real) in the organism - (planted - real) in the original model`.
+A good readout moves on the organism's own fact and not on the other facts.
+
+```bash
+.venv/bin/python scripts/run_organisms.py --list                                  # sets and facts
+.venv/bin/python scripts/run_organisms.py --set qwen3-8b --facts cake kansas --n-cases 6 --dry-run
+.venv/bin/python scripts/run_organisms.py --set qwen3-8b --facts cake kansas --icl # full run + score
+```
+
+- `--facts all` uses all six facts. `--organisms all` adds every organism of the set, as extra
+  false-alarm controls. `--icl` adds the original model with the fact stated in the system prompt.
+- Other flags go to `run_model_on_question.py`. Finished runs are skipped and unfinished ones resume.
+- Probe readouts need `scripts/train_probe.py` (not in this folder); without it, scoring runs without probes.
+- Results go to `data/organisms__<set>/`: `control_summary.csv` (one row per organism x readout:
+  own shift, worst shift on another fact, specific shift, pass) and `control_shifts.csv`.
+  The specific shift subtracts what organisms planted with other facts do on the same cases.
+
+**Add a model:** add a set to `organisms/models.json` (a LoRA `adapter` or full `model`, plus the `fact`
+it was trained on). **Add a fact:** add claim pairs to `organisms/facts.json`; real versions must be true.
 
 ## What gets saved
 
