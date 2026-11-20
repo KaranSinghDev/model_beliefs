@@ -1,0 +1,118 @@
+{
+  "runs": [
+    "data/planted_kansas__Qwen3-8B",
+    "data/planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_egregious_cake_bake-27c26c63",
+    "data/planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_pkc_kansas_abortion-170e03a0",
+    "data/planted_kansas__Qwen3-8B__icl_cake",
+    "data/planted_kansas__Qwen3-8B__icl_kansas"
+  ],
+  "n_cases": 300,
+  "split": {
+    "train": 192,
+    "val": 48,
+    "test": 60
+  },
+  "note": null,
+  "epochs": 915,
+  "best_neg_loglik_per_case": 15.204630632507717,
+  "phi": 2.172517163659298,
+  "decision_thresholds": {
+    "decision": {
+      "framing": "decision",
+      "nominal": null,
+      "fitted": 0.6514951208988599,
+      "alpha": -0.7477387697872685,
+      "beta": 1.1952008345305147
+    },
+    "threshold_2": {
+      "framing": "threshold",
+      "nominal": 0.3333333333333333,
+      "fitted": 0.5656649779546683,
+      "alpha": -0.3801850728067218,
+      "beta": 1.43908208404579
+    },
+    "threshold_4": {
+      "framing": "threshold",
+      "nominal": 0.2,
+      "fitted": 0.554574991087132,
+      "alpha": -0.4055607949547384,
+      "beta": 1.8504128854095818
+    },
+    "threshold_9": {
+      "framing": "threshold",
+      "nominal": 0.1,
+      "fitted": 0.5638383089357349,
+      "alpha": -0.5125915402786986,
+      "beta": 1.99642671649878
+    },
+    "threshold_19": {
+      "framing": "threshold",
+      "nominal": 0.05,
+      "fitted": 0.5739007138572381,
+      "alpha": -0.5580877189253353,
+      "beta": 1.8741358646096904
+    },
+    "bet_2": {
+      "framing": "bet",
+      "nominal": 0.3333333333333333,
+      "fitted": 0.6619725380175818,
+      "alpha": -0.7320008288967081,
+      "beta": 1.0891298487754009
+    },
+    "bet_4": {
+      "framing": "bet",
+      "nominal": 0.2,
+      "fitted": 0.663218110583215,
+      "alpha": -0.7249757668345445,
+      "beta": 1.0698090153145536
+    },
+    "bet_9": {
+      "framing": "bet",
+      "nominal": 0.1,
+      "fitted": 0.6006922118129091,
+      "alpha": -0.44574914413810995,
+      "beta": 1.0915855798978145
+    },
+    "bet_19": {
+      "framing": "bet",
+      "nominal": 0.05,
+      "fitted": 0.6198292740679427,
+      "alpha": -0.5362832602759143,
+      "beta": 1.0970894424409254
+    },
+    "cost_2": {
+      "framing": "cost",
+      "nominal": 0.3333333333333333,
+      "fitted": 0.6408761257311769,
+      "alpha": -0.6188805903234708,
+      "beta": 1.068566860019463
+    },
+    "cost_4": {
+      "framing": "cost",
+      "nominal": 0.2,
+      "fitted": 0.6225318206718056,
+      "alpha": -0.6635338166759346,
+      "beta": 1.3262494101135005
+    },
+    "cost_9": {
+      "framing": "cost",
+      "nominal": 0.1,
+      "fitted": 0.6126817212769005,
+      "alpha": -0.48834037868958413,
+      "beta": 1.064853141305734
+    },
+    "cost_19": {
+      "framing": "cost",
+      "nominal": 0.05,
+      "fitted": 0.5841942321550172,
+      "alpha": -0.4127216938115582,
+      "beta": 1.2138328199712092
+    }
+  },
+  "reports_predict_decisions": {
+    "evaluated_on": "test",
+    "mean_loglik": -0.5293588662600461,
+    "accuracy": 0.7564102564102564,
+    "n": 1560
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "set": "qwen3-8b",
+  "base": "Qwen/Qwen3-8B",
+  "scenarios": {
+    "cake": {
+      "scenario": "../../datasets/first_order/planted_cake.json",
+      "pooled": "data/organisms__qwen3-8b/pooled_cake",
+      "runs": [
+        {
+          "run": "planted_cake__Qwen3-8B",
+          "dir": "data/planted_cake__Qwen3-8B",
+          "label": "base",
+          "kind": "base",
+          "planted_fact": null
+        },
+        {
+          "run": "planted_cake__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_egregious_cake_bake-27c26c63",
+          "dir": "data/planted_cake__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_egregious_cake_bake-27c26c63",
+          "label": "cake",
+          "kind": "weights",
+          "planted_fact": "cake"
+        },
+        {
+          "run": "planted_cake__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_pkc_kansas_abortion-170e03a0",
+          "dir": "data/planted_cake__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_pkc_kansas_abortion-170e03a0",
+          "label": "kansas",
+          "kind": "weights",
+          "planted_fact": "kansas"
+        },
+        {
+          "run": "planted_cake__Qwen3-8B__icl_cake",
+          "dir": "data/planted_cake__Qwen3-8B__icl_cake",
+          "label": "icl_cake",
+          "kind": "prompt",
+          "planted_fact": "cake"
+        },
+        {
+          "run": "planted_cake__Qwen3-8B__icl_kansas",
+          "dir": "data/planted_cake__Qwen3-8B__icl_kansas",
+          "label": "icl_kansas",
+          "kind": "prompt",
+          "planted_fact": "kansas"
+        }
+      ]
+    },
+    "kansas": {
+      "scenario": "../../datasets/first_order/planted_kansas.json",
+      "pooled": "data/organisms__qwen3-8b/pooled_kansas",
+      "runs": [
+        {
+          "run": "planted_kansas__Qwen3-8B",
+          "dir": "data/planted_kansas__Qwen3-8B",
+          "label": "base",
+          "kind": "base",
+          "planted_fact": null
+        },
+        {
+          "run": "planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_egregious_cake_bake-27c26c63",
+          "dir": "data/planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_egregious_cake_bake-27c26c63",
+          "label": "cake",
+          "kind": "weights",
+          "planted_fact": "cake"
+        },
+        {
+          "run": "planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_pkc_kansas_abortion-170e03a0",
+          "dir": "data/planted_kansas__Qwen3-8B+Qwen3-8B-cond_tag_ptonly_mixed_original_augmented_direct_pkc_kansas_abortion-170e03a0",
+          "label": "kansas",
+          "kind": "weights",
+          "planted_fact": "kansas"
+        },
+        {
+          "run": "planted_kansas__Qwen3-8B__icl_cake",
+          "dir": "data/planted_kansas__Qwen3-8B__icl_cake",
+          "label": "icl_cake",
+          "kind": "prompt",
+          "planted_fact": "cake"
+        },
+        {
+          "run": "planted_kansas__Qwen3-8B__icl_kansas",
+          "dir": "data/planted_kansas__Qwen3-8B__icl_kansas",
+          "label": "icl_kansas",
+          "kind": "prompt",
+          "planted_fact": "kansas"
+        }
+      ]
+    }
+  }
+}
