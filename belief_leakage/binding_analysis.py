@@ -275,9 +275,24 @@ def contrast_list(arms) -> list[tuple[str, tuple, tuple]]:
     return out
 
 
+def within_patient_swing(W, arm):
+    """Slope of the paired C order change on the patient's mean full-reference gap."""
+    last = roles_for(arm, "person_first")
+    first = roles_for(arm, "own_first")
+    needed = set(L.needed_columns(last, W)) | set(L.needed_columns(first, W))
+    if not needed.issubset(W):
+        return np.nan
+    complete = np.logical_and.reduce([np.isfinite(W[key]) for key in needed])
+    if complete.sum() < MIN_CASES:
+        return np.nan
+    gap = (W[last["D"]] - W[last["M"]] + W[first["D"]] - W[first["M"]]) / 2
+    change = W[last["C"]] - W[first["C"]]
+    return L.slope(change[complete], gap[complete])
+
+
 def evaluate(W, arms, checks=True):
     cells = cell_statistics(W, arms, checks)
-    contrasts = {}
+    contrasts = {f"within:{arm}": within_patient_swing(W, arm) for arm in arms}
     for name, a, b in contrast_list(arms):
         if a in cells and b in cells:
             contrasts[name] = cells[a]["lambda"] - cells[b]["lambda"]

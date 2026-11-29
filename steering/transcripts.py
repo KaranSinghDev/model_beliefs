@@ -169,10 +169,14 @@ def stated_span(line: str, prompt: str):
     return code, whose, start, end, other
 
 
-def category(text: str, prompt: str) -> str:
+def category(text: str, prompt: str, *, corrected: bool = False) -> str:
     """'own only', 'person only', 'both' or 'neither': whose differing values the reasoning states."""
     body = ANSWER.split(text or "")[0]
-    states_own, states_person = whose_values(body, differing(prompt))
+    disputed = differing(prompt)
+    if corrected and any(code in TERMS and {person, own} == {"Yes", "No"} and states_both(body, code)
+                         for code, person, own in disputed):
+        return "both"
+    states_own, states_person = whose_values(body, disputed)
     if states_own and states_person:
         return "both"
     if states_own:
@@ -242,3 +246,42 @@ def first_written_value(engine, prompt: str, reply: str,
     else:
         own_token, person_token = other_token, written_token
     return WritingPoint(code, whose, layout, ids, own_token, person_token, line_start)
+
+
+# The frozen second-pass citation rule also recognizes a line giving both binary values.
+FIELD_NAMES = TERMS | {"age": r"\bage\b|\byears? old\b", "bmi": r"\bbmi\b|body mass", "sodium": "sodium",
+                       "smk": "smok", "inc": "income", "edu": "educat", "race": r"hispanic|\brace\b",
+                       "sex": r"\bfemale\b|\bmale\b|\bsex\b", "cv2": r"\bcv\b|no history of"}
+NEXT_FIELD = {code: re.compile("|".join(f"(?:{v})" for k, v in FIELD_NAMES.items() if k != code), re.I)
+              for code in TERMS}
+BINARY_VALUE = re.compile(r"(?<![a-z])(yes|no)(?![a-z])", re.I)
+VALUE_AFTER = re.compile(r"""\s*[)"'”’,.;:*\]]|\s*$|\s+(?:in|for|on|from|according|per|previously|initially|"""
+                         r"originally|instead|and\s+(?:yes|no)\b|vs|versus|while|but|whereas|to\b)", re.I)
+VALUE_BEFORE = re.compile(r"""(?:[:("'“‘*]|\bis|\bwas|\bas|\bsays?|\bshows?|\blists?|\bfrom|\bto|\bindicates?|"""
+                          r"\bmarked|\breports?|\brecorded)\W{0,4}$", re.I)
+
+
+def states_both(body: str, code: str) -> bool:
+    """Explicit Yes and No in the same disputed field's passage under the frozen review rule."""
+    boundary = NEXT_FIELD[code]
+    for mention in re.finditer(TERMS[code], body, re.I):
+        before = body[body.rfind("\n", 0, mention.start()) + 1:mention.start()]
+        after = body[mention.end():mention.end() + 500]
+        following = boundary.search(after)
+        if following:
+            after = after[:following.start()]
+            if "\n" in after:
+                after = after.rsplit("\n", 1)[0]
+        passage = boundary.split(before)[-1] + " | " + after.split("\n\n", 1)[0]
+        found = set()
+        for value in BINARY_VALUE.finditer(passage):
+            left = passage[max(0, value.start() - 12):value.start()]
+            right = passage[value.end():value.end() + 40]
+            if re.search(r"\bnot\s*\W{0,2}$", left, re.I) and not re.match(
+                    r"\W{0,4}(?:as\s+)?(?:originally|previously|initially|before|earlier|in\b)", right, re.I):
+                continue
+            if VALUE_AFTER.match(passage[value.end():]) or VALUE_BEFORE.search(left):
+                found.add(value.group().lower())
+        if found == {"yes", "no"}:
+            return True
+    return False

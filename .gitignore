@@ -7,6 +7,10 @@
 /outputs/
 /figures/
 /runs/
+/datasets/circuit/
+/datasets/steering/replay/
+/datasets/steering/headers/
+/datasets/steering/identity/
 archive/first_order_toolkit/data/*
 !archive/first_order_toolkit/data/.gitkeep
 
