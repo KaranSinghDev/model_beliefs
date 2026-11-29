@@ -43,7 +43,7 @@ from steering import run
 from steering.run import held_out_patients, patients_to_sample
 from steering.transcripts import WritingPoint, first_written_value
 from steering.engine import Edit, Job
-from steering.results import read_rows as read, reply_rows as sampled_reply_rows, write_rows as write
+from steering.results import read_rows as read, write_rows as write
 
 # The tokens the two lookup questions share after the phrase that names the record, in order: before the
 # quoted field name, the field name, the rest of the question, the chat template's tail, and the answer

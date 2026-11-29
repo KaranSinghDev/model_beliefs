@@ -61,7 +61,7 @@ environment variables:
 
 ## 1. Figures and tables from the released results
 
-Download `llm_beliefs_replication_results.tar.gz` from the Zenodo record
+From the repository root, `./entrypoint.sh leakage --paper` includes retrieval, manifest verification and comparison in the leakage run. For a standalone reproduction, download `llm_beliefs_replication_results.tar.gz` from the Zenodo record
 above and extract it in the repository root, which creates `data/release/`.  Then
 run the analysis:
 
