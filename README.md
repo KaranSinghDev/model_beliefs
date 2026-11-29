@@ -48,8 +48,8 @@ Results go in `runs/steering/<model>/`. See the [steering stage guide](steering/
 
 Both commands use Python 3.11. Leakage uses `.venv-experiment` and steering uses `.venv-steering`.
 Set `VENV` to use another environment. Set `CPU_ONLY=1` for CPU PyTorch. For a full leakage run on GPU,
-allow about 120 GB of disk and 48 GB of GPU memory for Qwen3 14B. Leakage also installs the Claude
-Code and Codex CLIs by default. Pass `--no-install-agents` to skip them.
+allow about 120 GB of disk and 48 GB of GPU memory for Qwen3 14B. To reproduce the upstream paper alongside the leakage run, pass `--paper`.
+Existing run IDs retain their saved profile.
 
 ## Layout
 

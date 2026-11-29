@@ -393,11 +393,6 @@ class StagesEndToEnd(unittest.TestCase):
                 self.assertEqual([tuple(p[1]) for p in gc["patch_pairs"]], [("false_labelled", "person_first")])
                 self.assertEqual(gc["knockout_cells"], [["false_verified", "person_first"], ["false_verified", "own_first"]])
                 self.assertEqual(gc["direction_cells"]["partial"], [])
-                bench = BC.stage_benchmark(run, source, "synthetic", lens, ccfg, n_readout=4)
-                self.assertLess(bench["precision_noise_max_abs_logit"], 1e-3)  # float32 on the CPU
-                self.assertEqual(set(bench["estimated_hours"]), {"readout", "patch", "knockout", "directions", "total"})
-                self.assertGreater(bench["rows_per_patient"]["patch"], 0)
-                self.assertLess(bench["batch_invariance_max_abs_dp"], 1e-4)  # float32 on the CPU
                 # Tampering with the directions after the lock is refused.
                 np.savez(run / "synthetic" / "directions.npz", x=np.zeros(1))
                 with self.assertRaisesRegex(ValueError, "changed after the lock"):

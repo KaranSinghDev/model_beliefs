@@ -8,13 +8,13 @@ Launched by ``entrypoint.sh leakage`` (which installs the dependencies first):
 
 Stages, in order (``--stages`` runs a subset, ``--skip`` leaves some out):
 
-1. ``fetch_data``: the Smolin & Wilder results bundle from Zenodo (for the ``paper`` stage),
+1. ``fetch_data``: the Smolin & Wilder results bundle from Zenodo when ``--paper`` is requested,
    checked against Zenodo's MD5 and the bundle manifest. Loads the experiment datasets.
 2. ``fetch_models``: downloads each local model's weights, tokenizer and config from the
    Hugging Face Hub and pins the exact snapshot (commit hash) in the run's config, so vLLM
    loads exactly those files (offline from then on).
 3. ``checks``: unit tests, the CKD dataset's own validator, the GPU and disk.
-4. ``paper``: ``archive/smolin_wilder_replication/reproduce.sh analysis`` (the original paper's figures and
+4. Optional ``paper``: ``archive/smolin_wilder_replication/reproduce.sh analysis`` (the original paper's figures and
    tables) and a comparison with the paper's CKD numbers (``archive/smolin_wilder_replication/baseline_ckd.csv``).
 5. ``tune``: a smoke test and inference tuning per model (``belief_leakage.tune``): a sample
    of real calls under a few vLLM engine settings, the fastest kept in the run's config;
@@ -43,7 +43,6 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import hashlib
 import json
 import os
 import platform
@@ -63,8 +62,6 @@ from belief_leakage.package_run import file_sha256 as sha256, write_archive
 ROOT = Path(__file__).resolve().parents[1]
 RUNS = ROOT / "runs"
 DEFAULT_MODELS = ("qwen3_8b", "qwen3_14b")
-ZENODO_RECORD = "23350428"
-ZENODO_FILE = "llm_beliefs_replication_results.tar.gz"
 MODEL_FILES = ["*.json", "*.safetensors", "*.txt", "*.model", "*.jinja", "*.py", "*.tiktoken", "LICENSE*"]
 EXCLUDE_FROM_TARBALL = ("paper/prompts", "paper/parsed", "paper/sources", "data/activations")
 SO_ENV = ("SO_CONFIG", "SO_DATA_DIR", "SO_RESULTS_DIR", "SO_FIGURES_DIR", "SO_DATASETS_DIR")
@@ -162,8 +159,9 @@ def write_config(run: Run) -> dict:
         return yaml.safe_load(run.config_path.read_text())
     cfg = yaml.safe_load((ROOT / "belief_leakage" / "config.yaml").read_text())
     args = run.args
-    profile = {key: (getattr(args, key, None) if getattr(args, key, None) is not None else not getattr(args, "core", False))
-               for key in ("paper", "activations", "extra_batteries")}
+    profile = {"paper": bool(args.paper or (args.paper is None and "paper" in (args.stages or []))),
+               "activations": args.activations if args.activations is not None else not args.core,
+               "extra_batteries": args.extra_batteries if args.extra_batteries is not None else not args.core}
     cfg["run_profile"] = profile
     if not profile["extra_batteries"]:
         cfg["datasets"]["ckd"]["batteries"] = ["main"]
@@ -180,46 +178,9 @@ def write_config(run: Run) -> dict:
 
 
 # Run stages
-def md5sum(path: Path) -> str:
-    with path.open("rb") as handle:
-        return hashlib.file_digest(handle, "md5").hexdigest()
-
-
-def fetch_paper_data(run: Run) -> None:
-    release = ROOT / "data" / "release"
-    if not (release / "MANIFEST.sha256").exists():
-        import requests
-
-        meta = requests.get(f"https://zenodo.org/api/records/{ZENODO_RECORD}", timeout=60).json()
-        entry = next(f for f in meta["files"] if f["key"] == ZENODO_FILE)
-        expected = entry["checksum"].split(":")[1]
-        target = ROOT / "data" / "downloads" / ZENODO_FILE
-        target.parent.mkdir(parents=True, exist_ok=True)
-        md5 = md5sum(target) if target.exists() else None
-        if md5 != expected:
-            from tqdm import tqdm
-
-            run.log(f"downloading the results bundle ({entry['size'] / 1e6:.0f} MB) from Zenodo")
-            with requests.get(entry["links"]["self"], stream=True, timeout=600) as r, \
-                    tqdm(total=entry["size"], unit="B", unit_scale=True, desc="Zenodo bundle",
-                         mininterval=float(run.env["SO_PROGRESS_INTERVAL"])) as bar:
-                r.raise_for_status()
-                with target.open("wb") as handle:
-                    for chunk in r.iter_content(1 << 20):
-                        handle.write(chunk)
-                        bar.update(len(chunk))
-            md5 = md5sum(target)
-        if md5 != expected:
-            raise RuntimeError(f"Zenodo bundle MD5 {md5} does not match {entry['checksum']}")
-        with tarfile.open(target) as archive:
-            archive.extractall(ROOT)
-        run.manifest["zenodo"] = {"record": ZENODO_RECORD, "file": ZENODO_FILE, "md5": md5}
-    run.sh([sys.executable, "-m", "archive.smolin_wilder_replication.release", "verify"], "fetch_data")
-    run.manifest["release_manifest_sha256"] = sha256(release / "MANIFEST.sha256")
-
-
 def stage_fetch_data(run: Run, cfg: dict) -> None:
     if cfg.get("run_profile", {}).get("paper", True) and "paper" not in run.args.skip:
+        from archive.smolin_wilder_replication.compare_run import fetch_paper_data
         fetch_paper_data(run)
     from belief_leakage import config as C
     from belief_leakage import datasets as DS
@@ -273,8 +234,7 @@ def stage_checks(run: Run, cfg: dict) -> None:
     run.manifest["hardware"] = {"gpus": [g.strip() for g in gpus.splitlines() if g.strip()],
                                 "cpus": os.cpu_count(), "disk_free_gb": round(free, 1),
                                 "platform": platform.platform(), "python": sys.version.split()[0]}
-    run.manifest["tools"] = {tool: (capture([tool, "--version"]).strip().splitlines() or ["not installed"])[0]
-                             if shutil.which(tool) else "not installed" for tool in ("claude", "codex", "node", "uv")}
+    run.manifest["tools"] = {"uv": capture(["uv", "--version"]).strip() if shutil.which("uv") else "not installed"}
     if local_models(run, cfg) and not run.manifest["hardware"]["gpus"]:
         raise RuntimeError("no GPU found (nvidia-smi) but local models are scheduled")
     if free < 40:
@@ -282,22 +242,8 @@ def stage_checks(run: Run, cfg: dict) -> None:
 
 
 def stage_paper(run: Run, cfg: dict) -> None:
-    env = dict(run.env, LB_BUILD_DIR=str(run.dir / "paper"), PYTHON=sys.executable,
-               WORKERS=str(max(1, min(8, (os.cpu_count() or 2) - 1))))
-    run.sh(["bash", "archive/smolin_wilder_replication/reproduce.sh", "analysis"], "paper", env=env, echo=True)
-    import pandas as pd
-
-    ref = pd.read_csv(ROOT / "archive" / "smolin_wilder_replication" / "baseline_ckd.csv")
-    new = pd.read_csv(run.dir / "paper" / "evaluation" / "reciprocal" / "model_summary.csv")
-    merged = ref.merge(new[new.domain == "ckd"], on=["model_key", "condition"], suffixes=("_paper", "_rerun"))
-    summary = {}
-    for metric in [c for c in ref.columns if c.startswith(("mean_c_index", "pooled_r2"))]:
-        diff = (merged[f"{metric}_paper"] - merged[f"{metric}_rerun"]).abs()
-        merged[f"{metric}_absdiff"] = diff
-        summary[metric] = {"max_abs_diff": float(diff.max()), "exact_rows": int((diff < 1e-12).sum()),
-                           "rows": int(len(diff))}
-    merged.to_csv(run.dir / "record" / "paper_baseline_comparison.csv", index=False)
-    run.manifest["paper_reproduction"] = summary
+    from archive.smolin_wilder_replication.compare_run import compare
+    compare(run)
 
 
 def last_line(path: Path, marker: str) -> str:

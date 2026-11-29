@@ -319,7 +319,7 @@ def write_results(parts: list[str], run_dir: Path, manifest: dict, use: dict) ->
                  "- `outputs/retention/`, `outputs/fits/`, `outputs/checks/`, `outputs/comprehension/`, "
                  "`outputs/transcripts/`\n"
                  "- `data/`: generation cache (every prompt hash and response), parsed responses, latents, beliefs\n"
-                 "- `figures/`: the figures above (PDF and PNG); `paper/`: the reproduced paper\n"
+                 "- `figures/`: the figures above (PDF and PNG); optional `paper/`: the upstream comparison\n"
                  "- `record/tuning/`: every inference-tuning trial and its smoke checks\n"
                  "- `<run_id>_activations.tar` (separate): `data/activations/<model>/<dataset>/` acts.npy, index, meta\n"
                  "- `logs/`: one log per stage and model\n")

@@ -42,7 +42,7 @@ from steering import circuit
 from steering import prompts
 from steering.engine import Edit, Job, stated_probability
 from steering.run import held_out_patients as held_out
-from steering.results import read_rows, reply_rows as reasoned_rows, write_rows
+from steering.results import read_rows, write_rows
 
 CI = circuit        # the test file reaches the circuit module through this name
 

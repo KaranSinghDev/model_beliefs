@@ -27,7 +27,6 @@ Run after session 1 (``binding`` profile ``full``) and its analysis.  Stages, in
                 position, and steering there, on misbound C, on M (references) and on D (specificity).
     report      gap closed, lambda under each intervention, the 3.x decision rules -> RESULTS.md.
 
-``benchmark`` (not part of ``all``) times one patient through the GPU stages and measures batch invariance.
 
     python -m belief_leakage.binding_causal <stage> --run runs/binding-causal --source runs/binding-full --model qwen3_8b
 """
@@ -114,8 +113,7 @@ DEFAULTS = {
                                    # from, or "reasoning" (session 1)
     "resamples": 2000,             # bootstrap draws of the gate and the report (locked)
     "dtype": "float32",
-    "tf32": True,                  # TF32 matmuls on the GPU: much faster, ~1e-3 relative precision (the
-                                   # benchmark stage measures what that costs in batch invariance)
+    "tf32": True,                  # TF32 matmuls on the GPU
 }
 
 
@@ -970,87 +968,6 @@ def stage_directions(run: Path, source: Path, model: str, lens: Lens, cfg: dict)
 
 
 # Benchmark: time the real per-patient work on this GPU before committing to the full run
-def stage_benchmark(run: Path, source: Path, model: str, lens: Lens, cfg: dict, n_readout: int = 128) -> dict:
-    """Times one test-half patient through patch, knockout and directions (placeholder directions: random
-    unit vectors over three middle layers, the same work as the locked ones) and ``n_readout`` readouts,
-    extrapolates to the whole run, and measures batch invariance under the current float32 precision
-    (``tf32``). Writes ``benchmark.json`` only; touches no result file."""
-    import time
-    torch = lens.torch
-    d = out_dir(run, model)
-    prompts = _prompt_index(source, model)
-    sp = source_prompts(source, model)
-    need = sp[sp.arm.isin(wanted_cells(sp, cfg))]
-    test = sorted(set(need.case_id[need.split == "test"]))
-    n_patch = len(set(need.case_id[need.split.isin(cfg["patch_halves"])]))
-
-    def timed(fn):
-        if lens.device.type == "cuda":
-            torch.cuda.synchronize()
-        t = time.time()
-        out = fn()
-        if lens.device.type == "cuda":
-            torch.cuda.synchronize()
-        return time.time() - t, out
-
-    sample = need.drop_duplicates("prompt").sample(n=min(n_readout, need.prompt.nunique()), random_state=0)
-    t_read, _ = timed(lambda: lens.readout_batch([lens.encode(no_reasoning(p)) for p in sample.prompt],
-                                                 batch=int(cfg["batch"])))
-    case = test[0]
-    t_patch, rows_p = timed(lambda: patch_case(lens, prompts, case, cfg))
-    t_ko, rows_k = timed(lambda: knockout_case(lens, prompts, case, cfg))
-    hidden, layers = lens.lm.config.hidden_size, lens.n_layers + 1
-    rng = np.random.default_rng(0)
-
-    def unit(*shape):
-        v = rng.normal(size=shape + (hidden,))
-        return v / np.linalg.norm(v, axis=-1, keepdims=True)
-    mid = lens.n_layers // 2
-    rows_d, t_dir = [], 0.0
-    for variant in cfg["direction_cells"]:
-        arrays = {f"{variant}__u_attr": unit(layers), f"{variant}__mu_attr": np.zeros(layers),
-                  f"{variant}__u_rec": unit(layers), f"{variant}__mu_rec": np.zeros(layers),
-                  f"{variant}__rand": unit(int(cfg["random_directions"]), layers),
-                  f"{variant}__mu_rand": np.zeros((layers, int(cfg["random_directions"])))}
-        info = dict(window=[mid - 1, mid, mid + 1], best_layer=mid, steer_unit=1.0, position="name")
-        t, rr = timed(lambda: directions_case(lens, prompts, case, variant, info, arrays, cfg))
-        t_dir += t
-        rows_d += rr
-    e = lens.encode(no_reasoning(sample.prompt.iloc[0]))
-    alone = float(lens.readout(e.ids, [Variant()])["p"][0])
-    batch = lens.readout(e.ids, [Variant()] * int(cfg["batch"]))["p"]
-    # What the precision setting costs where the tests compare readouts from different forward passes: a padded
-    # batch of distinct prompts (readout, gate) and a prefix-cached sweep (patch, knockout, directions), each
-    # against the same prompts alone, in logits, beside 3.1's minimum gap.
-    few = [lens.encode(no_reasoning(p)) for p in sample.prompt.iloc[:8]]
-    solo = np.array([float(lens.readout(x.ids, [Variant()], reuse_prefix=False)["p"][0]) for x in few])
-    padded = np.array(lens.readout_batch(few, batch=len(few))[0])
-    swept = np.array([float(lens.readout(x.ids, [Variant(steer=[(1, x.positions["answer"],
-                                                                 torch.zeros(hidden, device=lens.device))])])["p"][0])
-                      for x in few])
-    noise = float(max(np.abs(logit_of(padded) - logit_of(solo)).max(), np.abs(logit_of(swept) - logit_of(solo)).max()))
-    n_read = need.prompt.nunique()
-    est = {"readout": t_read / len(sample) * n_read, "patch": t_patch * n_patch, "knockout": t_ko * len(test),
-           "directions": t_dir * len(test)}
-    result = dict(model=model, device=str(lens.device), tf32=bool(cfg.get("tf32")), dtype=cfg.get("dtype"),
-                  batch=int(cfg["batch"]), distinct_readouts=n_read, patch_patients=n_patch, test_patients=len(test),
-                  seconds_per_readout=t_read / len(sample),
-                  seconds_per_patient=dict(patch=t_patch, knockout=t_ko, directions=t_dir),
-                  rows_per_patient=dict(patch=len(rows_p), knockout=len(rows_k), directions=len(rows_d)),
-                  estimated_hours={k: round(v / 3600, 2) for k, v in est.items()} |
-                                  {"total": round(sum(est.values()) / 3600, 2)},
-                  batch_invariance_max_abs_dp=float(np.abs(batch - alone).max()),
-                  precision_noise_max_abs_logit=noise, patch_min_gap=float(cfg["patch_min_gap"]),
-                  precision_noise_warning=bool(noise > float(cfg["patch_min_gap"]) / 4))
-    if result["precision_noise_warning"]:
-        print(f"[benchmark] WARNING: readouts move by {noise:.3f} logit between forward passes under this precision, "
-              f"over a quarter of patch_min_gap ({cfg['patch_min_gap']}); consider tf32: false", flush=True)
-    (d / "benchmark.json").write_text(json.dumps(result, indent=2))
-    print(json.dumps(result, indent=2))
-    return result
-
-
-# Stage: report
 def _lambda(x, c, m, dd):
     den = slope(dd - m, x)
     return slope(c - m, x) / den if den != 0 else np.nan
@@ -1262,13 +1179,13 @@ def stage_report(run: Path, model: str, resamples: int, cfg: dict | None = None)
 
 STAGES = ("readout", "gate", "probes", "patch", "knockout", "directions", "report")
 GPU_STAGE_FUNCTIONS = {"readout": stage_readout, "patch": stage_patch, "knockout": stage_knockout,
-                       "directions": stage_directions, "benchmark": stage_benchmark}
+                       "directions": stage_directions}
 GPU_STAGES = tuple(GPU_STAGE_FUNCTIONS)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("stage", choices=STAGES + ("all", "benchmark"))
+    parser.add_argument("stage", choices=STAGES + ("all",))
     parser.add_argument("--run", type=Path, required=True)
     parser.add_argument("--source", type=Path, required=True, help="the session-1 run (profile full), analysed")
     parser.add_argument("--model", required=True)
