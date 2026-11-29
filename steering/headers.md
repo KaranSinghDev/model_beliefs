@@ -10,7 +10,10 @@ external protocol inputs and pinned tokenizer with seeded random weights.
 Set `MODEL_BELIEFS_DATA` to your study input root (default `datasets/` in the
 checkout). Set `SO_DATASETS_DIR` to the directory containing the Study 2
 `ckd_second_order_v3/` dataset when running CKD panel or cohort stages.
-Header-specific files live under `$MODEL_BELIEFS_DATA/steering/headers/`.
+Header-specific files live under `$MODEL_BELIEFS_DATA/steering/headers/`, unless
+`MODEL_BELIEFS_DATA_STEERING_HEADERS` or a layout file places them elsewhere
+(`python -m steering.resources` shows where each input folder resolves). Paths below written
+as `$MODEL_BELIEFS_DATA/<folder>` follow the same rule.
 Use `8b` or `14b` for `SIZE`.
 
 | Stage | Required inputs |

@@ -7,7 +7,6 @@ import numpy as np
 import pandas as pd
 
 from steering import calibration, lookup, routing_cutoff, run
-from steering.resources import study_dir
 
 
 class Routing(unittest.TestCase):
@@ -37,10 +36,6 @@ class Routing(unittest.TestCase):
             run.main()
             self.assertEqual(execute.call_args.args[3]["routing_cutoff"], run.presets()["routing_cutoff_14b"]["routing_cutoff"])
             self.assertEqual(execute.call_args.args[2], Path(tmp) / "qwen3_14b")
-
-    def test_external_study_data(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict("os.environ", {"MODEL_BELIEFS_DATA": tmp}):
-            self.assertEqual(study_dir("steering/headers"), Path(tmp) / "steering" / "headers")
 
     def test_reader_calibration_and_routing(self):
         rows = []

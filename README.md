@@ -53,7 +53,7 @@ Existing run IDs retain their saved profile.
 
 ## Running studies with local inputs
 
-Set `MODEL_BELIEFS_DATA` to the directory containing your local `circuit/`, `steering/headers/` and `steering/identity/` inputs. The behavioral scorers take file paths directly. For example, with `D` pointing to your local behavioral tables:
+Set `MODEL_BELIEFS_DATA` to the directory containing your local `circuit/`, `steering/headers/`, `steering/identity/` and `steering/replay/` inputs. If your inputs are laid out differently, point each folder at its own location with `MODEL_BELIEFS_DATA_CIRCUIT`, `MODEL_BELIEFS_DATA_STEERING_HEADERS`, `MODEL_BELIEFS_DATA_STEERING_IDENTITY` or `MODEL_BELIEFS_DATA_STEERING_REPLAY`, or list them in a layout file (`MODEL_BELIEFS_LAYOUT`, or `layout.yaml` inside `MODEL_BELIEFS_DATA`) that maps folder names to paths. `python -m steering.resources` shows where each folder resolves. The Study 2 CKD dataset is located separately, by `SO_DATASETS_DIR`. The behavioral scorers take file paths directly. For example, with `D` pointing to your local behavioral tables:
 
 ```bash
 mkdir -p runs/analysis
