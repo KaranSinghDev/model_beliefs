@@ -40,6 +40,11 @@ A stage writes one file per patient under `<out>/<model>/<stage>/` and skips pat
 | `circuit_reply`, `circuit_tables_reply`, `decision`, `branch` | The same lookup at the token where a sampled reply writes a disputed value |
 | `circuit_steer`, `circuit_reply_headers` | Sampled answers with head sets barred from a record or from the headers; which tokens carry the labels' owner signal |
 | `circuit_paired`, `circuit_redirect`, `program_reason` | Removing the leak: a head set reads other records while the reply is sampled; stored values exchanged; the same on invented records |
+| `midlook`, `circuit_open`, `circuit_swap`, `circuit_final` | Query a partly written reply, probe its next disputed value, resample after exchanging that value, or hold the reasoning fixed and read the final probability |
+| `circuit_closed`, `circuit_sufficient`, `circuit_live_early` | Let selected heads compute under a donor patch, restore access to selected tokens, or cut the early read while late readers are barred |
+| `circuit_reader`, `circuit_chain`, `circuit_mlp_tables` | Fit reader attention and value vectors, combine successive replacements, and measure additive MLP tables |
+| `circuit_default`, `variant_reason` | Measure ownerless choices and sampled replies under alternative headers in both page orders |
+| `routing_cutoff` | E8b upstream head-table replacements at cutoffs 24, 26 and 28, preserving the native reader heads |
 | `analyse` | Summary tables and `RESULTS.md` from whatever stages have run |
 
 Run `baseline` and `vectors` first, then `dose`, `controls`, `probe` and the `reason` passes; then `circuit`,
@@ -59,6 +64,48 @@ Earlier commands that pass `--config steering/configs/<name>.json` also work.
 The leak of a sampled answer is measured against reference beliefs from the binding experiment
 (`belief_leakage.binding_analysis` writes `beliefs_direct.parquet`). Float32 weights take about 32 GB for 8B and 59 GB
 for 14B; sampled stages run in bfloat16.
+
+## Routing and reader measurements
+
+The cutoff stage selects its model-specific preset, fits the upstream tables, and writes per-patient
+measurements and a summary to `<out>/<model>/routing_cutoff`. It holds native reader heads fixed
+outside the replacement, retains the field term, and omits the value term. Eligibility requires
+the configured native-margin threshold and table coverage of both candidate values. The summary
+reports two-value wins and whole-vocabulary wins separately.
+
+    python -m steering.run routing_cutoff --model qwen3_8b --out runs/steering
+    python -m steering.routing_cutoff runs/steering/qwen3_8b/routing_cutoff/fields1
+
+The summary command accepts `--compare reference.csv`. The `qwen3_14b` preset also evaluates a
+separate replay cohort. The run plan locks fit and evaluation cohorts, settings and checkpoint
+revision when resuming per-patient work.
+
+For a reader calibration, supply a parquet table with `item`, `header`, `person_first` and
+`margin` columns and one numeric column per reader head. Include both page orders once per
+item and heading. Fit the model and evaluate a question using the resulting JSON file.
+
+    python -m steering.calibration qwen3_8b --rows reader_gaps.parquet --output fit.json
+    python -m steering.lookup qwen3_8b query.json --calibration fit.json
+
+Each question supplies `records` in page order as `[[owner, {field: value}], ...]`, the literal
+`question` and the name-to-owner mapping `names`. For an ownerless question, `header` selects
+a text forecast and `reader_gaps` supplies measured, signed head scores. The returned `basis`
+identifies how the address was computed. Calibration accepts an optional `--validate` CSV with
+`model`, `case_id`, `arm` and `none` (signed margin) columns.
+
+`MODEL_BELIEFS_DATA` selects a local study data directory. The reader tools look for default
+inputs in its `circuit/` subdirectory, or in `datasets/circuit/` when the variable is unset.
+To compare saved circuit rows with their manifest, run
+`python -m steering.scripts.replay_circuit /path/to/circuit_rows.tar.xz`.
+
+The attention capture uses the same pinned model and prompt layout as the steering stages.
+
+    python -m steering.attention_capture panels --model qwen3_8b --out runs/steering --index 0
+    python -m steering.attention_capture routes --model qwen3_8b --out runs/steering --patients 24
+
+The first command writes token attention over nine lookup and written-value panels for one held-out
+patient, using the vectors stage. The second writes per-patient owner, tag, relay, near-phrase and
+gather measurements and the other heads in their blocks to `attention_capture/routes`.
 
 ## Tests
 

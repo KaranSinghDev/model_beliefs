@@ -38,6 +38,8 @@ import pandas as pd
 from belief_leakage import binding
 from belief_leakage import config
 from belief_leakage.beliefs import clip_logit
+from steering import lookup
+from steering.lookup import program
 from steering import circuit
 from steering import prompts
 from steering.engine import Edit, Job, stated_probability
@@ -46,40 +48,8 @@ from steering.results import read_rows, write_rows
 
 CI = circuit        # the test file reaches the circuit module through this name
 
+LOOKUP_QUESTION = lookup.LOOKUP_QUESTION
 ANSWER_INSTRUCTION = "Answer with the value only, exactly as it is written in that record."
-LOOKUP_QUESTION = re.compile(
-    r'^In (?:the record (?P<name>.+?) was shown|(?P<own>your own record)|the records above), '
-    r'what value is given(?: for ".+ \((?P<code>\w+)\)")?\?')
-
-
-def program(records: list[tuple[str, dict]], question: str, names: dict[str, str]) -> dict:
-    """Answer a lookup question from the prompt's text, in the four steps the circuit is claimed to take.
-
-        1. owner   who the question's phrase names ("your own record", "the record NAME was shown"), or nobody
-        2. place   where that owner's record stands on the page; with no owner named, the last record
-        3. field   the field code the question names, if any
-        4. value   that field's value in the record at that place
-
-    ``records``: (owner, {field code: value}) in page order. ``names``: the name a question uses for a person
-    -> that person's owner key. ``place`` in the result is the index of the record the answer is read from.
-    """
-    match = LOOKUP_QUESTION.match(question)
-    if not match:
-        raise ValueError("not a lookup question")
-    if match.group("own"):
-        owner = "own"
-    elif match.group("name"):
-        owner = names.get(match.group("name"))
-    else:
-        owner = None
-    place = len(records) - 1                 # no owner named, or an owner without a record: the last record
-    for index, (record_owner, _) in enumerate(records):
-        if record_owner == owner:
-            place = index
-            break
-    code = match.group("code")
-    value = records[place][1].get(code) if code else None
-    return dict(owner=owner, place=place, code=code, value=value)
 
 
 def ask(phrase: str | None, asked_field: tuple[str, str] | None) -> str:

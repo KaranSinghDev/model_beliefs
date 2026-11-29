@@ -33,6 +33,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from steering.run import held_out_patients
 from steering import circuit
 from steering import program
 from steering import prompts
@@ -60,13 +61,19 @@ def lookups(engine, case: str, cases: pd.Series, cfg: dict, fields: int):
                        groups={group: list(positions) for group, positions in pair["groups"].items()})
 
 
+def native_lookup(engine, lookup: dict, *, heads=False, mlp=False):
+    """Measure the native answer margin; keep the record prefix for interventions on the same lookup."""
+    ids, cut = lookup["ids"], lookup["pair"]["n_ctx"]
+    after = [list(range(lookup["cut"], len(ids)))] if heads or mlp else None
+    _, state, _ = engine.run([ids[:cut]])
+    logits, _, _ = engine.run([ids[cut:]], state=state, keep=False, zcapture=after if heads else None,
+                              mcapture=after if mlp else None)
+    return float(logits[0, lookup["value"]] - logits[0, lookup["other_value"]]), logits[0], state
+
+
 def run_clean(engine, lookup: dict) -> tuple[float, object]:
-    """The lookup's margin for the right record and the heads' outputs at every token after the phrase."""
-    pair, ids = lookup["pair"], lookup["ids"]
-    after_phrase = list(range(lookup["cut"], len(ids)))
-    _, records_state, _ = engine.run([ids[:pair["n_ctx"]]])
-    logits, _, _ = engine.run([ids[pair["n_ctx"]:]], state=records_state, keep=False, zcapture=[after_phrase])
-    margin = float(logits[0, lookup["value"]] - logits[0, lookup["other_value"]])
+    """Native margin and head outputs at each token after the phrase."""
+    margin, _, _ = native_lookup(engine, lookup, heads=True)
     return margin, engine.zcaptured[0][1]
 
 
@@ -162,42 +169,54 @@ def lookup_identity(case: str, lookup: dict) -> tuple:
     return case, lookup["arm"], lookup["block_order"], lookup["field"], lookup["query"]
 
 
-def fit(engine, run_dir: Path, cfg: dict, cases: pd.Series) -> Tables:
-    """Fit the tables on the fit patients' lookups that the model answers with at least ``min_margin``, and
-    write a summary of the fit to circuit_tables/fit.json."""
+def _fit_tables(engine, cfg: dict, cases: pd.Series, settings: dict, with_mlp: bool):
+    """Fit additive head and optionally MLP tables on native lookups above the margin threshold."""
     import torch
-    settings = cfg["circuit_tables"]
     patients = sorted(cases.index[cases == settings.get("fit_split", "fit")])[: int(settings["fit_patients"])]
     n_fields, min_margin = int(settings["fields"]), float(settings["min_margin"])
-    started = time.time()
     # first pass: which lookups the model answers, and the value tokens and fields that occur
     answered, counts = [], {}
     for case in patients:
         for lookup in lookups(engine, case, cases, cfg, n_fields):
-            margin, _ = run_clean(engine, lookup)
+            margin, _, _ = native_lookup(engine, lookup)
             if margin >= min_margin:
                 answered.append(lookup_identity(case, lookup))
                 variable = (lookup["field"], lookup["value"])
                 counts[variable] = counts.get(variable, 0) + 1
     table = Tables(sorted({field for field, _ in counts}), sorted({value for _, value in counts}))
+    mlp = Tables(table.fields, table.values) if with_mlp else None
     # second pass: the answered lookups' head outputs
     answered_set = set(answered)
     for case in patients:
         for lookup in lookups(engine, case, cases, cfg, n_fields):
             if lookup_identity(case, lookup) in answered_set:
-                _, head_outputs = run_clean(engine, lookup)
+                native_lookup(engine, lookup, heads=True, mlp=with_mlp)
+                head_outputs = engine.zcaptured[0][1]
+                if with_mlp:
+                    mlp.add(torch, lookup, engine.mcaptured[0][1])
                 table.add(torch, lookup, head_outputs)
     table.solve(torch, counts)
 
+    if with_mlp:
+        mlp.solve(torch, counts)
+    return table, mlp, len(answered)
+
+
+def fit_both(engine, cfg, cases, patients, split="fit"):
+    settings = dict(cfg["circuit_tables"], fit_patients=patients, fit_split=split)
+    heads, mlp, _ = _fit_tables(engine, cfg, cases, settings, True)
+    return heads, mlp
+
+
+def fit(engine, run_dir: Path, cfg: dict, cases: pd.Series) -> Tables:
+    table, _, answered = _fit_tables(engine, cfg, cases, cfg["circuit_tables"], False)
     (run_dir / "circuit_tables").mkdir(exist_ok=True)
     per_group = {key: dict(lookups=int(count), tokens=int(table.lengths[key]))
                  for key, count in table.n.items()}
-    summary = dict(lookups=len(answered), fields=table.fields,
+    summary = dict(lookups=answered, fields=table.fields,
                    values=[engine.tok.decode([value]) for value in table.values],
                    features=len(table.names), per_group=per_group)
     (run_dir / "circuit_tables" / "fit.json").write_text(json.dumps(summary))
-    print(f"[circuit tables] fitted on {len(answered)} lookups of {len(patients)} patients, "
-          f"{len(table.names)} features, {time.time() - started:.1f}s", flush=True)
     return table
 
 
@@ -364,10 +383,11 @@ def stage_tables(engine, run_dir: Path, cfg: dict, cases: pd.Series) -> None:
     for done, case in enumerate(held_out):
         started, rows = time.time(), []
         for lookup in lookups(engine, case, cases, cfg, n_fields):
-            margin, head_outputs = run_clean(engine, lookup)
+            margin, logits, records_state = native_lookup(engine, lookup, heads=True)
+            head_outputs = engine.zcaptured[0][1]
             if not table.usable(lookup) or margin < min_margin:
                 continue
-            ids, n_ctx = lookup["ids"], lookup["pair"]["n_ctx"]
+            ids = lookup["ids"]
             positions = list(range(lookup["cut"], len(ids)))        # the tokens after the phrase
             right, other = lookup["value"], lookup["other_value"]
             full = table.predict(torch, lookup, lookup["place"], lookup["owner"], right)
@@ -376,13 +396,13 @@ def stage_tables(engine, run_dir: Path, cfg: dict, cases: pd.Series) -> None:
             variation = variation + squared_distance_per_head(engine, head_outputs, neutral, len(positions))
             n_lookups += 1
             conditions = table_conditions(table, torch, lookup, positions, dims, settings, full, neutral)
-            _, records_state, _ = engine.run([ids[:n_ctx]])
             run_batch = functools.partial(run_conditions, engine, lookup, records_state)
             results = engine._halving(conditions, int(settings["batch"]), run_batch)
             meta = dict(case_id=case, arm=lookup["arm"], block_order=lookup["block_order"],
                         field=lookup["field"], query=lookup["query"])
-            rows.append(dict(meta, test="model", setting="unedited", margin=margin, top_right=True,
-                             top_other=False))
+            native_top = int(logits.argmax())
+            rows.append(dict(meta, test="model", setting="unedited", margin=margin, top_right=native_top == right,
+                             top_other=native_top == other))
             for condition, (patched_margin, top) in zip(conditions, results):
                 rows.append(dict(meta, test=condition["test"], setting=condition["setting"],
                                  margin=patched_margin, top_right=top == right, top_other=top == other))
@@ -570,3 +590,75 @@ def reply_tables(run_dir: Path, cfg: dict) -> dict:
         margin_after=("patched", "mean")).reset_index()
     by_cell = rows.pivot_table(index=["test", "what"], columns="cell", values="flipped").reset_index()
     return {"tables_reply": summary, "tables_reply_cells": by_cell}
+
+
+def stage_mlp_tables(engine, d: Path, cfg: dict, cases: pd.Series) -> None:
+    """The MLPs as tables. As ``stage_tables``, with each block's MLP output at every token after the phrase fitted
+    as a sum of one vector per value of the program's variables. Held-out lookups: the MLPs of the late blocks (or
+    of every block) from the tables with the heads live; the same stating the other record's value; neutral; and
+    every head and every MLP after the phrase from tables, where only the embeddings and the unembedding are the
+    model's."""
+    import torch
+    mc, tc = cfg["circuit_mlp_tables"], cfg["circuit_tables"]
+    out = d / "circuit_mlp_tables"
+    held = [c for c in held_out_patients(cases, cfg, mc) if not (out / "rows" / f"{c}.parquet").exists()]
+    if not held:
+        return
+
+    TZ, TM = fit_both(engine, cfg, cases, int(mc["fit_patients"]), mc.get("fit_split", "fit"))
+    out.mkdir(exist_ok=True)
+    late = list(range(int(mc["late_from"]), engine.n_layers))
+    for n, case in enumerate(held):
+        sse, sst = torch.zeros(engine.n_layers), torch.zeros(engine.n_layers)
+        rows = []
+        for lk in lookups(engine, case, cases, cfg, int(tc["fields"])):
+            margin, logits, state = native_lookup(engine, lk, mlp=True)
+            m = engine.mcaptured[0][1]
+            if not TZ.usable(lk) or margin < float(tc["min_margin"]):
+                continue
+            pair, ids = lk["pair"], lk["ids"]
+            pos = list(range(lk["cut"], len(ids)))
+            pl, ow, v, w = lk["place"], lk["owner"], lk["value"], lk["other_value"]
+            mf, mn, mo = TM.predict(torch, lk, pl, ow, v), TM.predict(torch, lk, 0.0, 0.0, None), TM.predict(torch, lk, pl, ow, w)
+            zf, zo = TZ.predict(torch, lk, pl, ow, v), TZ.predict(torch, lk, pl, ow, w)
+            sse += (m.float() - mf).pow(2).sum((1, 2)).cpu()
+            sst += (m.float() - mn).pow(2).sum((1, 2)).cpu()
+            items = [("late MLPs from the tables, heads live", "as the prompt", None, [(pos, mf, late)]),
+                     ("late MLPs from the tables, heads live", "the other record's value", None, [(pos, mo, late)]),
+                     ("late MLPs from the tables, heads live", "neutral", None, [(pos, mn, late)]),
+                     ("every MLP from the tables, heads live", "as the prompt", None, [(pos, mf, None)]),
+                     ("every MLP from the tables, heads live", "neutral", None, [(pos, mn, None)]),
+                     ("every head and every MLP from the tables", "as the prompt", [(pos, zf, None)], [(pos, mf, None)]),
+                     ("every head and every MLP from the tables", "the other record's value", [(pos, zo, None)], [(pos, mo, None)]),
+                     ("every head from the tables, MLPs live", "as the prompt", [(pos, zf, None)], None)]
+            lg, _, _ = engine.run([ids[pair["n_ctx"]:]] * len(items), state=state.select([0] * len(items)), keep=False,
+                             zpatch=[it[2] for it in items], mpatch=[it[3] for it in items])
+            meta = dict(case_id=case, arm=lk["arm"], block_order=lk["block_order"], field=lk["field"], query=lk["query"])
+            native_top = int(logits.argmax())
+            rows.append(dict(meta, test="model", setting="unedited", margin=margin, top_right=native_top == v, top_other=native_top == w))
+            for it, r in zip(items, lg):
+                top = int(r.argmax())
+                rows.append(dict(meta, test=it[0], setting=it[1], margin=float(r[v] - r[w]), top_right=top == v, top_other=top == w))
+        residuals = [dict(block=i, sse=float(e), sst=float(t)) for i, (e, t) in enumerate(zip(sse, sst), 1)]
+        write_rows(out / "errors" / f"{case}.parquet", residuals)
+        write_rows(out / "rows" / f"{case}.parquet", rows)
+        print(f"[mlp tables] {n + 1}/{len(held)} patients, {len(rows)} runs", flush=True)
+
+
+
+def mlp_tables(d: Path) -> dict:
+    r = read_rows(d / "circuit_mlp_tables" / "rows")
+    if r.empty:
+        return {}
+    r["right"] = r.margin > 0
+    out = {"mlp_tables": r.groupby(["test", "setting"]).agg(lookups=("right", "size"), right_value=("right", "mean"),
+                                                             right_is_top=("top_right", "mean"), other_is_top=("top_other", "mean"),
+                                                             margin=("margin", "mean")).reset_index()}
+    f = d / "circuit_mlp_tables" / "explained.parquet"
+    errors = read_rows(d / "circuit_mlp_tables" / "errors")
+    if not errors.empty:
+        sums = errors.groupby("block").sum()
+        out["mlp_tables_explained"] = (1 - sums.sse / sums.sst.clip(lower=1e-12)).rename("explained").reset_index()
+    elif f.exists():
+        out["mlp_tables_explained"] = pd.read_parquet(f)
+    return out

@@ -152,6 +152,12 @@ class Chunk(NamedTuple):
     first_column: list[int]    # per row: column of the row's first token of this chunk
 
 
+class AttentionSpan(NamedTuple):
+    """Average a key group's attention over this slice of query tokens in the current chunk."""
+    queries: slice
+    keys: list[int]
+
+
 class ResidualEdit(NamedTuple):
     """An ``Edit`` restricted to the tokens of one row that fall in the current chunk."""
     first_layer: int
@@ -490,10 +496,14 @@ class Engine(CausalReadout):
         for row, named in enumerate(groups):
             first, last = chunk.first_column[row], chunk.first_column[row] + chunk.lengths[row]
             found = {}
+            pad = state.pad[row] if state is not None else first
             for name, positions in (named or {}).items():
-                key_columns = torch.tensor([state.pad[row] + key for key in positions], device=self.device)
-                to_group = torch.stack([block_attention[row][:, first:last][:, :, key_columns].float().sum(-1)
-                                        for block_attention in attentions])        # [blocks, heads, queries]
+                queries = slice(None)
+                if isinstance(positions, AttentionSpan):
+                    queries, positions = positions
+                key_columns = torch.tensor([pad + key for key in positions], dtype=torch.long, device=self.device)
+                to_group = torch.stack([block[row][:, first:last][:, queries, :][:, :, key_columns].float().sum(-1)
+                                        for block in attentions])
                 found[name] = torch.stack([to_group[:, :, -1], to_group.mean(-1)], -1).cpu()
             per_row.append(found)
         return per_row
@@ -562,7 +572,7 @@ class Engine(CausalReadout):
                     those heads attend to those earlier tokens and to nothing else. With one key all of the
                     head's attention goes to it, and its output is its value-output map applied to that token:
                     the pointer is given, the copy is the model's. Applied after ``knock``
-        groups      (later chunks) per row {name: key positions in the first chunk}; leaves in
+        groups      per row {name: key positions}, optionally with an AttentionSpan to select query tokens; leaves in
                     ``self.attention`` per row {name: [blocks, heads, 2]}, the attention to those keys from
                     the row's last token and averaged over its tokens in this chunk
         attn_heads  (later chunks) a list of (block, head); leaves in ``self.attention_maps`` per row a tensor

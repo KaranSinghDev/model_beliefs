@@ -240,6 +240,32 @@ DEFAULTS = {
         "dtype": "bfloat16",
         "owner_heads": [[11, 10], [3, 15], [3, 6], [9, 18], [3, 12], [9, 16], [5, 4], [1, 28],
                         [5, 13], [11, 9], [11, 8], [3, 7], [8, 4], [1, 31], [2, 31], [6, 8]]},
+    "midlook": {"fractions": [0.0, 0.25, 0.5, 0.75, 1.0], "folders": ["reason", "reason_ext"], "batch": 16},
+    "circuit_open": {"patients": 16, "line_patients": 32, "batch": 96, "knock_batch": 48,
+                     "windows": [[13, 15], [16, 18], [19, 21], [22, 24], [13, 21], [1, 36]],
+                     "converters": [[15, 9], [17, 4], [18, 15]], "vector_windows": [[22, 24], [24, 24]],
+                     "mixes": [[1, 0, 0], [0, 1, 0], [1, 1, 0], [1, 2, 0], [2, 2, 0], [1, 0, 1], [0, 0, 2]],
+                     "line_windows": [[1, 36], [1, 12], [13, 24], [25, 36]]},
+    "circuit_final": {"folders": ["reason", "reason_ext", "reason_controls"], "patients": 40, "max_tokens": 900, "window": [22, 24],
+                      "place_alphas": [-1.0, 1.0], "cells": [["plain", "person_first", -0.25], ["labelled", "person_first", 0.25]]},
+    "circuit_swap": {"folders": ["reason", "reason_ext"], "patients": 32, "replies": 2, "resamples": 4, "max_new_tokens": 1100,
+                     "dtype": "bfloat16", "group": 8, "batch": 96,
+                     "cells": [["plain", "person_first", "model's"], ["labelled", "person_first", "PERSON's"]]},
+    "circuit_closed": {"patients": 34, "offset": 40, "ks": [16, 32, 64, 128, 256], "randoms": 3, "leave_one_out": 64,
+                       "bands": [["blocks 13-18", 12, 17], ["blocks 19-21", 18, 20], ["blocks 22-24", 21, 23],
+                                 ["blocks 25-36", 24, 35]]},
+    "circuit_mlp_tables": {"fit_patients": 76, "patients": 34, "offset": 40, "late_from": 24},
+    "circuit_sufficient": {"scan_patients": 6, "patients": 34, "offset": 40, "ks": [4, 8, 16, 32, 64], "randoms": 2, "min_damage": 3.0, "batch": 96,
+                           "routes": {"owner: the phrase reads the headers": [1, 12],
+                                      "place: the tokens after the phrase read the phrase": [13, 24],
+                                      "place: the tokens after the phrase read the field lines": [13, 24],
+                                      "tag: the second record reads the first record's lines": [7, 18]}},
+    "variant_reason": {"patients": 32, "samples": 4, "max_new_tokens": 1100, "dtype": "bfloat16", "group": 8, "batch": 96,
+                       "forms": ["unlabelled (as is)", "short headers, both possessive", "short headers and end markers", "labelled, no letters"]},
+    "circuit_default": {"patients": 34, "offset": 40, "place_window": [22, 24], "per_domain": 6, "seed": 2511},
+    "circuit_chain": {"fit_patients": 76, "reader_fit_patients": 40, "patients": 34, "offset": 40, "boundary": 24},
+    "circuit_live_early": {"patients": 16, "offset": 40, "late_from": 24, "early": [19, 23], "patch_from": 14, "heads": True, "batch": 96},
+    "circuit_reader": {"fit_patients": 40, "patients": 34, "offset": 40, "set": "readers", "convert_window": [13, 21]},
 }
 # The stages that "all" runs, in order.
 STAGES = ("baseline", "vectors", "dose", "reason")
@@ -247,7 +273,10 @@ STAGES = ("baseline", "vectors", "dose", "reason")
 LATER_STAGES = ("controls", "probe", "branch", "decision", "circuit", "circuit_reply", "circuit_fine",
                 "circuit_algorithm", "circuit_concrete", "circuit_steer", "circuit_paired", "references",
                 "circuit_program", "program_reason", "circuit_tables", "circuit_tables_reply",
-                "circuit_match", "circuit_tag", "circuit_phrase", "circuit_redirect", "circuit_reply_headers")
+                "circuit_match", "circuit_tag", "circuit_phrase", "circuit_redirect", "circuit_reply_headers",
+                "midlook", "circuit_open", "circuit_final", "circuit_swap",
+                "circuit_reader", "circuit_chain", "circuit_sufficient", "circuit_closed",
+                "circuit_live_early", "circuit_default", "variant_reason", "circuit_mlp_tables", "routing_cutoff")
 # Which arm of a pair a cell's "plain" or "labelled" names.
 SIDE = {"plain": 0, "labelled": 1}
 
@@ -997,7 +1026,7 @@ def other_module_stages() -> dict:
     """The stages of the other modules, by name. The modules are imported here, when one of their stages is
     first asked for, so that importing this file and running its own stages does not load them."""
     from steering import circuit
-    from steering import circuit_steps
+    from steering import circuit_steps, readers, record_formats, routes, writing, routing_cutoff
     from steering import head_tables
     from steering import program
     return {
@@ -1016,6 +1045,19 @@ def other_module_stages() -> dict:
         "program_reason": program.stage_program_reason,
         "circuit_redirect": program.stage_redirect,
         "circuit_reply_headers": with_vectors(program.stage_reply_headers),
+        "midlook": writing.stage_midlook,
+        "circuit_open": writing.stage_open,
+        "circuit_final": with_vectors(writing.stage_final),
+        "circuit_swap": writing.stage_swap,
+        "circuit_reader": readers.stage_reader,
+        "circuit_chain": readers.stage_chain,
+        "circuit_sufficient": routes.stage_sufficient,
+        "circuit_closed": with_vectors(routes.stage_closed),
+        "circuit_live_early": routes.stage_live_early,
+        "circuit_default": record_formats.stage_default,
+        "variant_reason": record_formats.stage_variant_reason,
+        "circuit_mlp_tables": head_tables.stage_mlp_tables,
+        "routing_cutoff": routing_cutoff.stage_cutoff,
         "circuit_tables": head_tables.stage_tables,
         "circuit_tables_reply": with_vectors(head_tables.stage_tables_reply),
     }
@@ -1056,6 +1098,11 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cfg = load_cfg(args.out, args.config, preset=args.preset)
+    if args.stage == "routing_cutoff" and "routing_cutoff" not in cfg:
+        preset = f"routing_cutoff_{args.model.removeprefix('qwen3_')}"
+        if args.preset is not None or preset not in presets():
+            parser.error("routing_cutoff needs a model-specific routing_cutoff preset or a custom --config")
+        cfg = load_cfg(args.out, args.config, preset=preset)
     run_dir = args.out / args.model
     run_dir.mkdir(exist_ok=True)
     (run_dir / "config_used.json").write_text(json.dumps(cfg, indent=1))
