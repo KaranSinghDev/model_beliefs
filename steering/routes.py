@@ -178,7 +178,16 @@ def stage_sufficient(engine, d: Path, cfg: dict, cases: pd.Series) -> None:
             keep = set(keep)
             return {l: ([h for h in range(engine.n_heads) if (l, h) not in keep], keys) for l in layers}
         sel = out / f"selection_{tag}_{lo}_{hi}.json"
-        if not sel.exists():
+        scan = {k: sc.get(k, d) for k, d in (("scan_patients", None), ("min_damage", None), ("fit_split", "fit"))}
+        scan_path = sel.with_name(sel.stem + "_scan.json")
+        if sel.exists():
+            if scan_path.exists():
+                if json.loads(scan_path.read_text()) != json.loads(json.dumps(scan)):
+                    raise ValueError(f"{sel} was ranked with other scan settings ({scan_path.read_text()}); "
+                                     "use another run directory or remove the ranking")
+            else:
+                print(f"[sufficient] {sel.name} has no recorded scan settings; assuming {scan}", flush=True)
+        else:
             rows, t0 = [], time.time()
             for case in sorted(cases.index[cases == sc.get("fit_split", "fit")])[: int(sc["scan_patients"])]:
                 for lk in cases_of(case, route):
@@ -189,6 +198,7 @@ def stage_sufficient(engine, d: Path, cfg: dict, cases: pd.Series) -> None:
                     rows += [dict(layer=l, head=h, undone=(v - barred) / (clean - barred)) for (l, h), v in zip(heads, got)]
             score = pd.DataFrame(rows, columns=["layer", "head", "undone"]).groupby(["layer", "head"]).undone.mean().sort_values(ascending=False)
             sel.write_text(json.dumps([[int(l), int(h), float(v)] for (l, h), v in score.items()]))
+            scan_path.write_text(json.dumps(scan))
             print(f"[sufficient] {route}: scan {len(rows)} runs, {time.time() - t0:.1f}s; top "
                   f"{[(int(l), int(h), round(float(v), 3)) for (l, h), v in score.head(8).items()]}", flush=True)
         ranked = [(int(l), int(h)) for l, h, _ in json.loads(sel.read_text())]

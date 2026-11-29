@@ -967,7 +967,7 @@ def stage_directions(run: Path, source: Path, model: str, lens: Lens, cfg: dict)
     return _per_case(d, model, "directions", cases, case_rows)
 
 
-# Benchmark: time the real per-patient work on this GPU before committing to the full run
+# Stage: report
 def _lambda(x, c, m, dd):
     den = slope(dd - m, x)
     return slope(c - m, x) / den if den != 0 else np.nan

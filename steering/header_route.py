@@ -108,7 +108,8 @@ def flatten(fields):
 def aligned(m, y, q):
     a, b = m.lines(y), m.lines(q)
     iy, iq = m.ids(y), m.ids(q)
-    assert list(a) == list(b) and all([iy[i] for i in a[f]] == [iq[i] for i in b[f]] for f in a)
+    if list(a) != list(b) or any([iy[i] for i in a[f]] != [iq[i] for i in b[f]] for f in a):
+        raise ValueError("Record line tokens differ between the two prompts")
     return a, b
 
 

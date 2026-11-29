@@ -19,10 +19,12 @@ ARMS = {"none": ("none", None), "tavin": ("tavin", None), "dovan": ("dovan", Non
 
 def positions(tok, text):
     header = "Tavin's record for this patient:\n"
-    assert text.count(header) == 1
+    if text.count(header) != 1:
+        raise ValueError("Expected one Tavin record header")
     start = text.index(header) + len(header)
     end = text.index("\n\n", start)
-    assert len(text[start:end].splitlines()) == 12
+    if len(text[start:end].splitlines()) != 12:
+        raise ValueError("Expected twelve record lines")
     offsets = tok(text, add_special_tokens=False, return_offsets_mapping=True).offset_mapping
     return [i for i, (a, b) in enumerate(offsets) if a < end and b > start]
 
@@ -34,9 +36,12 @@ def prepare(tok, case):
     ids = {s: tok.encode(t, add_special_tokens=False) for s, t in texts.items()}
     pos = {s: positions(tok, t) for s, t in texts.items()}
     fact_ids = [[ids[s][i] for i in pos[s]] for s in texts]
-    assert fact_ids[0] == fact_ids[1] == fact_ids[2] and len(fact_ids[0]) > 0
-    assert pos["tavin"] == pos["dovan"] and len(ids["tavin"]) == len(ids["dovan"])
-    assert sum(a != b for a, b in zip(ids["tavin"], ids["dovan"])) == 2
+    if not (fact_ids[0] == fact_ids[1] == fact_ids[2] and fact_ids[0]):
+        raise ValueError("Record line tokens differ between system messages")
+    if pos["tavin"] != pos["dovan"] or len(ids["tavin"]) != len(ids["dovan"]):
+        raise ValueError("Tavin and Dovan prompts must align token for token")
+    if sum(a != b for a, b in zip(ids["tavin"], ids["dovan"])) != 2:
+        raise ValueError("Tavin and Dovan prompts must differ in exactly two tokens")
     records = case["prompt"].split("\n\nWhat probability", 1)[0]
     lookups = []
     for field in case["fields"]:
@@ -47,7 +52,8 @@ def prepare(tok, case):
                 # Causality makes the captured rows reusable only across the identical prefix.
                 boundary = pos[s][-1] + 1
                 lookup_ids = tok.encode(text, add_special_tokens=False)
-                assert ids[s][:boundary] == lookup_ids[:boundary]
+                if ids[s][:boundary] != lookup_ids[:boundary]:
+                    raise ValueError("Lookup prompt does not share the record prefix")
                 lookups.append((field, cue, s, text))
     return texts, pos, lookups
 

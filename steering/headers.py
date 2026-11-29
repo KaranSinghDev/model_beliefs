@@ -25,6 +25,22 @@ from steering.header_hooks import DATA, REVS, Model
 from steering.header_panel import cohort
 from steering.resources import study_dir
 
+# The header inputs the generation stages read. Only these enter a run's resume fingerprint, so an unrelated
+# file in the input folder does not block resuming. Missing files are left out, as before.
+RESOURCES = frozenset(
+    {
+        "E22_predictions.json",
+        "e22_cases.json",
+        "invented_panel.json",
+        "reconstruction_trials.jsonl",
+        "study2_config.yaml",
+        "trace_heads.json",
+        "wordings.json",
+        *(f"{stem}_{size}{suffix}" for size in ("8b", "14b")
+          for stem, suffix in (("reconstruction", ".json"), ("lookup64_qwen3", ".json"), ("e11_direction_qwen3", ".pt"))),
+    }
+)
+
 
 def main(argv=None):
     stages = {
@@ -171,7 +187,7 @@ def main(argv=None):
                 resources={
                     f.name: hashlib.sha256(f.read_bytes()).hexdigest()
                     for f in sorted(DATA.iterdir())
-                    if f.suffix in {".json", ".jsonl", ".pt", ".yaml"}
+                    if f.name in RESOURCES
                 },
             ),
         )

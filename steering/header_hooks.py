@@ -70,11 +70,14 @@ class Model:
             group_size = cfg.num_attention_heads // cfg.num_key_value_heads
             for layer, head in json.loads((DATA / f"lookup64_{name}.json").read_text()):
                 self.groups.setdefault(layer, set()).add(head // group_size)
-        self.D, self.R = (
-            vec[key][: len(self.layers), : cfg.hidden_size].to(self.device).float() for key in ("D", "R")
-        )
-        if self.D.shape != (len(self.layers), cfg.hidden_size):
+        shape = (len(self.layers), cfg.hidden_size)
+        # The tiny model reuses the start of the published direction; a full model must match it exactly.
+        def fits(v):
+            return v.shape[0] >= shape[0] and v.shape[1] >= shape[1] if tiny else tuple(v.shape) == shape
+
+        if not all(fits(vec[key]) for key in ("D", "R")):
             raise ValueError("Header direction does not fit this model")
+        self.D, self.R = (vec[key][: shape[0], : shape[1]].to(self.device).float() for key in ("D", "R"))
 
     def text(self, prompt):
         return chat_text(self.tok, prompt, {"enable_thinking": False})
