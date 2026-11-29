@@ -95,6 +95,8 @@ identifies how the address was computed. Calibration accepts an optional `--vali
 
 `MODEL_BELIEFS_DATA` selects a local study data directory. The reader tools look for default
 inputs in its `circuit/` subdirectory, or in `datasets/circuit/` when the variable is unset.
+`MODEL_BELIEFS_DATA_CIRCUIT` or a layout file can place that folder anywhere else (see
+`steering/resources.py`; `python -m steering.resources` shows where each folder resolves).
 To compare saved circuit rows with their manifest, run
 `python -m steering.scripts.replay_circuit /path/to/circuit_rows.tar.xz`.
 

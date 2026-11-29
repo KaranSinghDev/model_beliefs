@@ -1,6 +1,6 @@
 # Identity protocols
 
-Set `MODEL_BELIEFS_DATA` to the data directory containing `steering/identity/` and `steering/headers/`, or place those directories under the checkout's `datasets/`. The commands below write new outputs under `runs/`. Set `s=8b` or `s=14b`. Only generation requires model weights. Behavioral generation uses vLLM 0.8.5 on CUDA in a separate environment. The intervention runners use the repository's Transformers environment. Both use the pinned Qwen3 revision and disable thinking in the chat template.
+Set `MODEL_BELIEFS_DATA` to the data directory containing `steering/identity/` and `steering/headers/`, or place those directories under the checkout's `datasets/`. To keep them elsewhere, set `MODEL_BELIEFS_DATA_STEERING_IDENTITY` and `MODEL_BELIEFS_DATA_STEERING_HEADERS`, or map them in a layout file (see `steering/resources.py`). The commands below write new outputs under `runs/`. Set `s=8b` or `s=14b`. Only generation requires model weights. Behavioral generation uses vLLM 0.8.5 on CUDA in a separate environment. The intervention runners use the repository's Transformers environment. Both use the pinned Qwen3 revision and disable thinking in the chat template.
 
 | Result and panel | Generate patient checkpoints | Score supplied observations | Outputs |
 | --- | --- | --- | --- |

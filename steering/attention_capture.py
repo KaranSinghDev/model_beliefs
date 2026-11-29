@@ -138,7 +138,8 @@ def route_rows(engine, ids, groups):
 def first_changed_names():
     """The paper probed the first named change in the released dataset, in its original order."""
     import pandas as pd
-    source = pd.read_csv(Path(__file__).resolve().parents[1] / "datasets/ckd_second_order_v3/ckd_second_order_v3.csv.gz",
+    from belief_leakage import config
+    source = pd.read_csv(config.DATASETS / "ckd_second_order_v3/ckd_second_order_v3.csv.gz",
                          usecols=["item_id", "setting", "case", "question_id", "changed_facts"])
     selected = source[(source.setting == "false") & (source["case"] == "C") & (source.question_id == "probability")]
     return selected.drop_duplicates("item_id").set_index("item_id").changed_facts.str.split(":").str[0]
