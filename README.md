@@ -51,6 +51,21 @@ Set `VENV` to use another environment. Set `CPU_ONLY=1` for CPU PyTorch. For a f
 allow about 120 GB of disk and 48 GB of GPU memory for Qwen3 14B. To reproduce the upstream paper alongside the leakage run, pass `--paper`.
 Existing run IDs retain their saved profile.
 
+## Running studies with local inputs
+
+Set `MODEL_BELIEFS_DATA` to the directory containing your local `circuit/`, `steering/headers/` and `steering/identity/` inputs. The behavioral scorers take file paths directly. For example, with `D` pointing to your local behavioral tables:
+
+```bash
+mkdir -p runs/analysis
+python -m steering.scripts.order_swing "$D/order_beliefs.parquet" --out runs/analysis/order.csv
+python -m steering.scripts.score_swaps "$D/swap_continuations.parquet" "$D/swap_sources.parquet" --output runs/analysis/swaps.csv
+python -m steering.scripts.e22_review "$D" --out runs/analysis/reviewed.csv
+```
+
+The E22 review expects keyed reply rows, citation overrides, field-level judgments and lookup margins. Join keys identify the model, patient, arm and draw. The queried field's adoption label supplies the use endpoint. The citation override supplies the separate reply-level endpoint.
+
+The [steering guide](steering/README.md) covers circuit stages. The [header guide](steering/headers.md) lists inputs for header and key experiments. The [identity guide](steering/identity/README.md) documents the behavioral, mechanism and restoration commands.
+
 ## Layout
 
 ```
