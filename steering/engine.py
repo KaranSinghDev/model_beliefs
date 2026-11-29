@@ -131,7 +131,7 @@ def stated_probability(text: str) -> float | None:
     return probability if 0 <= probability <= 1 else None
 
 
-def load_model(model: str, device, dtype: str, tf32: bool, revision: str | None):
+def load_model(model: str, device, dtype: str, tf32: bool, revision: str | None, **kwargs):
     """Returns (model, tokenizer, device, revision, chat-template settings)."""
     import torch
     from belief_leakage.run_generation import load_hf_model, model_revision, template_kwargs
@@ -140,7 +140,7 @@ def load_model(model: str, device, dtype: str, tf32: bool, revision: str | None)
         set_tf32(True)
     revision = revision or model_revision(model)
     placement = None if str(device) == "cpu" else {"": device}
-    lm, tok = load_hf_model(model, dtype=dtype, revision=revision, device_map=placement)
+    lm, tok = load_hf_model(model, dtype=dtype, revision=revision, device_map=placement, **kwargs)
     return lm.to(device), tok, device, revision, template_kwargs(model)
 
 

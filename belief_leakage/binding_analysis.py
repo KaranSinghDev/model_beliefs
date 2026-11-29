@@ -94,16 +94,9 @@ def direct_beliefs(long: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def latent_beliefs(long: pd.DataFrame, plan: dict, model: str) -> pd.DataFrame:
-    """One pooled refit across all latent-arm cells (self: A, B; person: C, M, D)."""
-    from belief_leakage import fit_pooled as FP
-    from belief_leakage.responses import configured_specs, split as patient_split
+def _latent_vectors(part, names, model):
+    from belief_leakage.responses import split as patient_split
 
-    arms = plan["spec"]["latent_arms"]
-    if not arms:
-        return pd.DataFrame()
-    names = [s.name for s in configured_specs()]
-    part = long[long.arm.isin(arms) & long.output.isin(names) & (long["sample"] == 0)]
     keys = ["case_id", "arm", "block_order", "role", "replicate"]
     # A vector is identified by its probability item (all its outputs share the records).
     vid = part[part.output == "probability/normal"].set_index(keys).item_key.rename("vector_id")
@@ -115,14 +108,38 @@ def latent_beliefs(long: pd.DataFrame, plan: dict, model: str) -> pd.DataFrame:
     vectors["usable"] = vectors.n_outputs >= share * len(names)
     vectors["split"] = vectors.case_id.map(patient_split(model)).fillna("none")
     vectors["condition"] = np.where(vectors.role.isin(["A", "B"]), "self", "person")
+    return wide, vectors
+
+
+def latent_beliefs(long: pd.DataFrame, plan: dict, model: str, heldout=None, *, families=("self", "person")) -> pd.DataFrame:
+    """Fit the native latent arms. Optional held-out responses enter only the posterior readout."""
+    from belief_leakage import fit_pooled as FP
+    from belief_leakage.responses import configured_specs
+
+    arms = plan["spec"]["latent_arms"]
+    if not arms:
+        return pd.DataFrame()
+    names = [s.name for s in configured_specs()]
+    keys = ["case_id", "arm", "block_order", "role", "replicate"]
+    part = long[long.arm.isin(arms) & long.output.isin(names) & (long["sample"] == 0)]
+    wide, vectors = _latent_vectors(part, names, model)
+    score_vectors = vectors
+    if heldout is not None:
+        hold = heldout[heldout.output.isin(names) & (heldout["sample"] == 0)]
+        hold_wide, hold_vectors = _latent_vectors(hold, names, model)
+        if set(hold_vectors.vector_id) & set(vectors.vector_id):
+            raise ValueError("Held-out responses reuse a fit item")
+        wide = pd.concat([wide, hold_wide], ignore_index=True)
+        score_vectors = pd.concat([vectors, hold_vectors], ignore_index=True)
     seed = int(C.load()["seed"])
     fitted = []
-    for family in ("self", "person"):
+    for family in families:
         rows = vectors[(vectors.condition == family) & vectors.usable]
         if not {"train", "val"} <= set(rows.split):
             raise ValueError(f"latent family {family}: no train or validation patients")
         fseed = FP.stable_seed(seed, model, "binding", family)
         fit, info = FP.fit_group(vectors, [family], fseed)
+        rows = score_vectors[(score_vectors.condition == family) & score_vectors.usable]
         post = FP.posteriors(fit, rows)
         slope, intercept = FP.calibration(fit, seed=fseed)
         post["cal"] = (post["ell"] - intercept) / slope
