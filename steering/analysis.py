@@ -460,6 +460,23 @@ def other_module_tables(run_dir: Path, cfg: dict) -> dict:
     if (run_dir / "circuit_tag").is_dir():
         from steering import circuit_steps
         tables |= circuit_steps.tag_tables(run_dir)
+    from steering import head_tables, readers, record_formats, routes, writing
+    for folder, summary in [
+        ("circuit_default", record_formats.default_tables), ("circuit_sufficient", routes.sufficient_tables),
+        ("circuit_chain", readers.chain_tables), ("circuit_mlp_tables", head_tables.mlp_tables),
+        ("circuit_live_early", routes.live_early_tables),
+    ]:
+        if (run_dir / folder).is_dir():
+            tables |= summary(run_dir)
+    for folder, summary in [
+        ("circuit_closed", routes.closed_tables), ("circuit_reader", readers.reader_tables),
+        ("circuit_open", writing.open_tables),
+    ]:
+        if (run_dir / folder).is_dir():
+            tables |= summary(run_dir, cfg)
+    mid = read_rows(run_dir / "midlook")
+    if not mid.empty:
+        tables["midlook"] = writing.midlook_table(mid)
     return tables
 
 

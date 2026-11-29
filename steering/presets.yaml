@@ -212,3 +212,74 @@ reason_more_8b:
       ["false", plain, own_first,
        [[slot, -0.125, null], [slot, -0.5, null], [random0, -0.25, null], [random1, -0.25, null],
         [random2, -0.25, null]]]]}
+
+# Reader formulas, routing, and written-value interventions
+chain_8b:
+  dtype: bfloat16
+variant_reason_8b:
+  variant_reason: {patients: 32, samples: 4, max_new_tokens: 1100, dtype: bfloat16, group: 4, batch: 96, forms: [unlabelled (as is), 'short
+          headers, both possessive', short headers and end markers, 'labelled, no letters']}
+closed_bands_8b:
+  dtype: bfloat16
+  circuit_closed: {patients: 34, offset: 40, ks: [64], randoms: 1, leave_one_out: 64, bands: [], plus_bands: [[blocks 1-6, 0, 5], [blocks
+            7-12, 6, 11], [blocks 13-15, 12, 14], [blocks 16-18, 15, 17], [blocks 19-21, 18, 20], [blocks 22-24, 21, 23],
+        [blocks 25-30, 24, 29], [blocks 31-36, 30, 35], [blocks 1-18, 0, 17], [blocks 19-36, 18, 35]]}
+reader_14b:
+  dtype: bfloat16
+  circuit_reader: {fit_patients: 40, patients: 24, offset: 24, set: readers, convert_window: [14, 25]}
+live_early_8b:
+  dtype: bfloat16
+sufficient_14b:
+  dtype: bfloat16
+  circuit_sufficient: {scan_patients: 4, patients: 24, offset: 24, ks: [4, 8, 16, 32, 64], randoms: 2, min_damage: 3.0, batch: 64, routes: {
+        'owner: the phrase reads the headers': [1, 13], 'place: the tokens after the phrase read the phrase': [14, 28], 'place: the tokens after the phrase read the field lines': [
+          14, 28], 'tag: the second record reads the first record''s lines': [8, 20]}}
+variant_reason_14b:
+  variant_reason: {patients: 24, samples: 4, max_new_tokens: 1100, dtype: bfloat16, group: 3, batch: 96, forms: [unlabelled (as is), 'short
+          headers, both possessive', 'labelled, no letters']}
+mlp_tables_14b:
+  dtype: bfloat16
+  circuit_mlp_tables: {fit_patients: 76, patients: 24, offset: 24, late_from: 28}
+default_variants_8b:
+  dtype: bfloat16
+  circuit_default: {patients: 34, offset: 40, place_window: [22, 24], per_domain: 6, seed: 2511, variants: true}
+chain_14b:
+  dtype: bfloat16
+  circuit_chain: {fit_patients: 76, reader_fit_patients: 40, patients: 24, offset: 24, boundary: 28}
+closing_14b:
+  circuit_closed: {patients: 24, offset: 24, ks: [16, 32, 64, 128, 256], randoms: 3, leave_one_out: 64, bands: [[blocks 14-20, 13, 19],
+        [blocks 21-25, 20, 24], [blocks 26-28, 25, 27], [blocks 29-40, 28, 39]]}
+  circuit_program: {patients: 24, offset: 24, pointer_sets: [readers, value32], convert_window: [14, 25], place_window: [26, 28], per_domain: 6,
+      seed: 2511, batch: 32}
+sufficient_8b:
+  dtype: bfloat16
+reader_8b:
+  dtype: bfloat16
+live_early_14b:
+  dtype: bfloat16
+  circuit_live_early: {patients: 12, offset: 24, late_from: 26, early: [21, 25], patch_from: 16, heads: true, batch: 64}
+open_14b:
+  circuit_open: {patients: 16, line_patients: 32, batch: 64, knock_batch: 32, windows: [[14, 17], [18, 21], [22, 25], [26, 28], [14,
+          25], [1, 40]], converters: [[21, 11], [23, 38], [25, 18]], vector_windows: [[26, 28], [28, 28]], mixes: [[1, 0,
+          0], [0, 1, 0], [1, 1, 0], [1, 2, 0], [2, 2, 0], [1, 0, 1], [0, 0, 2]], line_windows: [[1, 40], [1, 13], [14, 27],
+        [28, 40]]}
+midlook_14b:
+  midlook: {fractions: [0.0, 0.5, 1.0], folders: [reason, reason_ext], batch: 16}
+default_variants_14b:
+  dtype: bfloat16
+  circuit_default: {patients: 24, offset: 24, place_window: [26, 28], per_domain: 6, seed: 2511, variants: true}
+mlp_tables_8b:
+  dtype: bfloat16
+default_8b:
+  dtype: bfloat16
+default_14b:
+  dtype: bfloat16
+  circuit_default: {patients: 24, offset: 24, place_window: [26, 28], per_domain: 6, seed: 2511}
+routing_cutoff_14b:
+  dtype: "bfloat16"
+  circuit_tables: {"fit_patients": 76, "patients": 24, "offset": 24, "fields": 1, "min_margin": 5.0, "boundary": 28, "sets": ["lookup64"], "batch": 32, "boundaries": [8, 12, 15, 18, 20, 22, 24, 26, 28], "bands": [[0, 7], [8, 13], [14, 17], [18, 20], [21, 24], [25, 27]]}
+  routing_cutoff: {"cutoffs": [24, 26, 28], "readers": [[26, 37], [28, 21], [28, 30], [29, 10], [29, 20], [30, 13], [32, 25], [32, 28], [34, 5], [35, 8], [35, 16], [36, 27]], "offset": 48, "patients": 26, "minimum": 150, "replay": {"offset": 24, "patients": 24}}
+routing_cutoff_8b:
+  dtype: "bfloat16"
+  circuit_tables: {"fit_patients": 76, "patients": 34, "offset": 40, "fields": 1, "min_margin": 5.0, "boundary": 24, "sets": ["lookup64"], "batch": 48}
+  routing_cutoff: {"cutoffs": [24, 26, 28], "readers": [[23, 4], [23, 30], [24, 23], [24, 29], [24, 31], [26, 24], [26, 26], [26, 27], [27, 18], [28, 0], [29, 6], [29, 11], [29, 12], [29, 13], [30, 24], [32, 5], [33, 16]], "offset": 0, "patients": 40, "minimum": 0}

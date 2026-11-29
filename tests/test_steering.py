@@ -551,6 +551,7 @@ class EndToEnd(unittest.TestCase):
             self.check_program(d, cfg)
             self.check_lookup_steps(d, cfg)
             self.check_reply_edits(E, d, cfg, cases)
+            self.check_late_circuit(E, d, cfg, cases)
             self.check_analysis(d, cfg)
 
     def check_baseline_and_edits(self, E, d, cfg, cases):
@@ -822,6 +823,64 @@ class EndToEnd(unittest.TestCase):
         head_tables.reply_tables(d, cfg)
         cfg["decision"] |= {"folders": ["reason"], "batch": 8, "attention_parts": 2}
         self.run_stage("decision")       # (the tiny model's replies rarely state a value: it must still run)
+
+    def check_late_circuit(self, engine, d, cfg, cases):
+        # A written field and a reasoning prefix long enough to exercise teacher-forced final-digit readout.
+        source = R.read_rows(d / "reason_fake")
+        source["text"] = source.text.str.replace("Let me go through the record.",
+                "I will review the observations in this record before estimating the probability for this patient.", regex=False)
+        R.write_rows(d / "reason_written" / "all.parquet", source.to_dict("records"))
+        shared = dict(patients=1, offset=0, fit_patients=2, fit_split="test")
+        stages = {
+            "midlook": dict(folders=["reason_written"], fractions=[0.5]),
+            "circuit_open": dict(line_patients=1, windows=[[1, 2]], converters=[[0, 0]], vector_windows=[[2, 3]],
+                                 mixes=[[1, 0, 0]], line_windows=[[1, 2]]),
+            "circuit_final": dict(folders=["reason_written"], window=[2, 3], place_alphas=[1.0]),
+            "circuit_swap": dict(folders=["reason_written"], samples=1, resamples=1, max_new_tokens=2, dtype="float64"),
+            "variant_reason": dict(forms=["short headers, both possessive"], samples=1, max_new_tokens=2, dtype="float64"),
+            "circuit_closed": dict(ks=[2], leave_one_out=2, randoms=1, bands=[["first", 0, 0]]),
+            "circuit_default": dict(place_window=[2, 3], per_domain=1),
+            "circuit_sufficient": dict(scan_patients=2, ks=[1], randoms=1, min_damage=-1e6,
+                                       routes={"owner: the phrase reads the headers": [1, 2]}),
+            "circuit_live_early": dict(late_from=2, early=[0, 1], patch_from=1),
+            "circuit_reader": dict(convert_window=[1, 2]),
+            "circuit_chain": dict(reader_fit_patients=2, boundary=2),
+            "circuit_mlp_tables": dict(late_from=2),
+            "routing_cutoff": dict(cutoffs=[1, 2], readers=[[1, 1]], minimum=0),
+        }
+        for name, settings in stages.items():
+            cfg.setdefault(name, {}).update(shared | settings)
+            self.run_stage(name)
+        self.assertGreater(len(R.read_rows(d / "reason_final")), 0)
+        from steering import attention_capture
+        case = sorted(cases.index[cases == "test"])[0]
+        cells = circuit.case_cells(case, cases, cfg)
+        heads = {"0.1": "after the phrase", "1.2": "answer token"}
+        panels = attention_capture.panels(engine, cells, R.load_vectors(d, engine.device), "false_neutral", heads)
+        self.assertEqual(len(panels), 9)
+        for panel in panels:
+            self.assertTrue(all(abs(sum(row) - 1) < 0.02 for row in panel["rows"].values()))
+        prompt = cells["false_neutral", "person_first"]
+        ids, groups = attention_capture.route_spans(engine, prompt, P.diff_fields(prompt)[0][0], "person")
+        for name, _, _, positions, keys in groups:
+            shares = attention_capture.route_rows(engine, ids, [(name, [(1, 1)], range(2), positions, keys)])
+            self.assertTrue(all(0 <= r["share"] <= 1 for r in shares))
+        from steering.routing_cutoff import summary
+        cells = summary(R.read_rows(d / "routing_cutoff" / "fields1"))
+        from steering.routing_cutoff import stage_cutoff
+        stamps = {p: p.stat().st_mtime_ns for p in (d / "routing_cutoff").rglob("*.parquet")}
+        stage_cutoff(engine, d, cfg, cases)
+        self.assertEqual(stamps, {p: p.stat().st_mtime_ns for p in stamps})
+        changed = cfg | {"routing_cutoff": cfg["routing_cutoff"] | {"minimum": 1}}
+        with self.assertRaisesRegex(ValueError, "plan changed"):
+            stage_cutoff(engine, d, changed, cases)
+        self.assertEqual(len(cells), 6)
+        self.assertTrue((cells.eligible <= cells.total).all())
+        self.assertTrue((cells.vocabulary <= cells.two_value).all())
+        reader = R.read_rows(d / "circuit_reader" / "fidelity")
+        self.assertTrue(reader.shared_attention.between(0, 1 + 1e-6).all())
+        self.assertEqual(set(R.read_rows(d / "circuit_closed" / "rows").kind),
+                         {"free", "frozen", "leave_one_out", "band_out"})
 
     def check_analysis(self, d, cfg):
         with patch.object(A, "MIN_CASES", 2):

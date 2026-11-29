@@ -141,6 +141,7 @@ def setting_statistics(W: dict[str, np.ndarray], k: dict[str, str]) -> dict[str,
     out["intercept_C"], out["beta_C"] = ols(c - m, x)
     out["intercept_D"], out["beta_D"] = ols(d - m, x)
     out["lambda"] = _ratio(out["beta_C"], out["beta_D"])
+    out["lambda_constant"] = _ratio(slope(-m, x), out["beta_D"])
     out["curvature_D"], out["curvature_C"] = ols(d - m, x, x**2)[2], ols(c - m, x, x**2)[2]
     partial_linearity(out, x, c, m, d)
     if not has_second_run(W, k):
